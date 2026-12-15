@@ -137,6 +137,18 @@ final class GestureDetector {
                     p.strokeCandidate = true
                     p.dwellEvaluated = true
                     p.ignored = false
+                } else {
+                    // A second finger means scrolling or a multi-finger gesture,
+                    // not a stroke. Disarm any armed stroke on this device so
+                    // scroll suppression ends; otherwise resting one finger and
+                    // then scrolling with two dropped every scroll event.
+                    let armed = paths.keys.filter {
+                        $0.deviceID == frame.deviceID && paths[$0]?.strokeCandidate == true
+                    }
+                    for otherKey in armed {
+                        paths[otherKey]?.strokeCandidate = false
+                        paths[otherKey]?.dwellFailure = .multiTouch
+                    }
                 }
                 paths[key] = p
             }

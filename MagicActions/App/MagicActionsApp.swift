@@ -12,14 +12,6 @@ struct MagicActionsApp: App {
         } label: {
             Image(systemName: "computermouse.fill")
         }
-
-        Window("MagicActions", id: "settings") {
-            SettingsRootView()
-                .environmentObject(appState)
-                .frame(minWidth: 820, minHeight: 560)
-        }
-        .defaultLaunchBehavior(.suppressed)
-        .windowResizability(.contentMinSize)
     }
 
     private var menuBarIconBinding: Binding<Bool> {

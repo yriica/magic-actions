@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreGraphics
 import os
 
@@ -41,8 +42,18 @@ final class KeyboardTap: @unchecked Sendable {
     private var rewriteSource: CGEventSource?
 
     var isActive: Bool {
-        guard let tap else { return false }
+        guard let tap, CFMachPortIsValid(tap) else { return false }
         return CGEvent.tapIsEnabled(tap: tap)
+    }
+
+    /// True when a keyboard feature wants the tap but it is gone, invalidated
+    /// or disabled. Secure input legitimately pauses delivery, so it is not
+    /// treated as a failure.
+    var needsRepair: Bool {
+        guard state.withLock({ $0.options.needsTap }), !unavailable else { return false }
+        guard let tap else { return true }
+        if !CFMachPortIsValid(tap) { return true }
+        return !CGEvent.tapIsEnabled(tap: tap) && !IsSecureEventInputEnabled()
     }
 
     // MARK: - Inputs (main thread)
@@ -60,6 +71,31 @@ final class KeyboardTap: @unchecked Sendable {
     func resetUnavailable() {
         unavailable = false
         updateTapEnabled()
+    }
+
+    /// Throw the current tap away and create a fresh one (after wake, from the
+    /// settings screen's 再接続 button, or when the health check finds it dead).
+    /// Re-enabling alone does not help once the port has been invalidated.
+    func rebuild() {
+        teardown()
+        unavailable = false
+        updateTapEnabled()
+    }
+
+    private func teardown() {
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
+        tap = nil
+        runLoopSource = nil
+        // The callback runs on the main run loop too, so this cannot race it.
+        returnRemaps.removeAll()
+        commandTap.cancel()
+        composition.reset()
     }
 
     // MARK: - Tap lifecycle (main thread)

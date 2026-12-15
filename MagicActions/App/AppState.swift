@@ -59,6 +59,7 @@ final class AppState: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
     private var sleepObservers: [NSObjectProtocol] = []
     private var recorderArmed = false
+    private var keyboardHealthTimer: Timer?
     private var lastFiredAt: [UUID: Double] = [:]
 
     var config: AppConfig {
@@ -71,12 +72,14 @@ final class AppState: ObservableObject {
     }
 
     init() {
+        SettingsWindowController.shared.appState = self
         wire()
         applyConfig(configStore.config)
         buttons.start()
         touch.start()
         observeSleepWake()
         autoConfigureLoginItem()
+        startKeyboardHealthCheck()
     }
 
     /// Background residency: register as a login item once on first launch
@@ -192,6 +195,7 @@ final class AppState: ObservableObject {
 
     private func applyConfig(_ config: AppConfig) {
         runtime.watchTrackpad = config.settings.watchTrackpad
+        touch.setIncludeTrackpads(config.settings.watchTrackpad)
         engine.updateSettings(config.settings.engine)
 
         let hasStrokeBindings = config.profiles
@@ -264,7 +268,28 @@ final class AppState: ObservableObject {
     /// that the 2-second poll has not picked up yet).
     func reconnectKeyboardTap() {
         permissions.refresh()
-        retryKeyboardTap()
+        keyboardTap.rebuild()
+        keyboardTapActive = keyboardTap.isActive
+    }
+
+    /// The keyboard tap can be lost while the app keeps running (observed as
+    /// Command-tap switching silently stopping until relaunch). Check it
+    /// periodically and recreate it when it is wanted but no longer live.
+    private func startKeyboardHealthCheck() {
+        keyboardHealthTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.checkKeyboardTapHealth() }
+        }
+    }
+
+    private func checkKeyboardTapHealth() {
+        if keyboardTap.needsRepair {
+            NSLog("MagicActions: keyboard tap lost; rebuilding")
+            keyboardTap.rebuild()
+        }
+        let active = keyboardTap.isActive
+        if keyboardTapActive != active {
+            keyboardTapActive = active
+        }
     }
 
     /// Turning a keyboard feature on is the moment to ask for Accessibility,
@@ -299,7 +324,7 @@ final class AppState: ObservableObject {
             $0.isVisible && ($0.identifier?.rawValue.hasPrefix("settings") ?? false)
         }
         if settingsVisible {
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -360,7 +385,11 @@ final class AppState: ObservableObject {
         ) { [weak self, touch] _ in
             touch.start()
             Task { @MainActor [weak self] in
-                self?.reapplyTrackingIfNeeded()
+                guard let self else { return }
+                self.reapplyTrackingIfNeeded()
+                // A tap that survived sleep may no longer receive events.
+                self.keyboardTap.rebuild()
+                self.keyboardTapActive = self.keyboardTap.isActive
             }
         })
     }

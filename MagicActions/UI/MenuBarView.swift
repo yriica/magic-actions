@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MenuBarView: View {
     @EnvironmentObject private var appState: AppState
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Toggle("ジェスチャを有効にする", isOn: enabledBinding)
@@ -34,8 +33,7 @@ struct MenuBarView: View {
         Divider()
 
         Button("設定を開く…") {
-            openWindow(id: "settings")
-            NSApp.activate(ignoringOtherApps: true)
+            SettingsWindowController.shared.show()
         }
         .keyboardShortcut(",")
 

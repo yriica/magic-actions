@@ -9,6 +9,9 @@ struct GeneralSettingsView: View {
                 Toggle("ジェスチャを有効にする", isOn: binding(\.enabled))
                 Toggle("認識時に HUD を表示", isOn: binding(\.showHUD))
                 Toggle("トラックパッドでも認識する", isOn: binding(\.watchTrackpad))
+                Text("オフにすると、トラックパッドのタッチは一切読み取りません（Magic Mouse だけを監視します）。トラックパッド用のジェスチャとライブビューのトラックパッド表示は効かなくなります。スクロール速度・トラッキング速度の上書きはそのまま使えます。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("ストローク描画中はスクロールを抑制", isOn: binding(\.suppressScrollDuringStroke))
             }
 

@@ -15,6 +15,11 @@ final class TouchService: @unchecked Sendable {
     private var deviceList: NSArray?
     private var infos: [DeviceInfo] = []
     private var rescanTimer: DispatchSourceTimer?
+    /// When false, trackpads are still listed but never started, so no touch
+    /// data is read from them at all (only Magic Mouse is monitored).
+    private var includeTrackpads = true
+    /// Devices whose contact-frame callback is registered and running.
+    private var startedRefs = Set<UInt>()
 
     /// Pointer (bit pattern) → info lookup for the C callback (called on MT's own thread).
     private static let lookup = OSAllocatedUnfairLock<[UInt: DeviceInfo]>(initialState: [:])
@@ -36,6 +41,18 @@ final class TouchService: @unchecked Sendable {
         queue.async { self.rescanLocked() }
     }
 
+    /// Start or stop reading trackpads. Restarts monitoring if it is running.
+    func setIncludeTrackpads(_ include: Bool) {
+        queue.async {
+            guard self.includeTrackpads != include else { return }
+            self.includeTrackpads = include
+            if self.running {
+                self.stopLocked()
+                self.startLocked()
+            }
+        }
+    }
+
     func currentDevices() -> [DeviceInfo] {
         queue.sync { infos }
     }
@@ -54,8 +71,10 @@ final class TouchService: @unchecked Sendable {
                 let info = TouchService.readInfo(ref)
                 newInfos.append(info)
                 map[UInt(bitPattern: ref)] = info
+                guard includeTrackpads || info.kind == .magicMouse else { continue }
                 MTRegisterContactFrameCallback(ref, magicActionsFrameCallback)
                 _ = MTDeviceStart(ref, 0)
+                startedRefs.insert(UInt(bitPattern: ref))
             }
         }
 
@@ -73,11 +92,13 @@ final class TouchService: @unchecked Sendable {
         if let list = deviceList {
             for item in list {
                 let ref = UnsafeMutableRawPointer(Unmanaged.passUnretained(item as AnyObject).toOpaque())
+                guard startedRefs.contains(UInt(bitPattern: ref)) else { continue }
                 MTUnregisterContactFrameCallback(ref, magicActionsFrameCallback)
                 if MTDeviceIsRunning(ref) { _ = MTDeviceStop(ref) }
             }
         }
         deviceList = nil
+        startedRefs.removeAll()
         infos = []
         TouchService.lookup.withLock { $0 = [:] }
         rescanTimer?.cancel()
